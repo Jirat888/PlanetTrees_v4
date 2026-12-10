@@ -218,6 +218,7 @@ class FlowTest(unittest.TestCase):
             request=urlopen.call_args.args[0]
             self.assertEqual(request.full_url,"https://api.resend.com/emails")
             self.assertEqual(request.get_header("Authorization"),"Bearer re_test")
+            self.assertEqual(request.get_header("User-agent"),"PlanetTrees/1.0")
             payload=__import__("json").loads(request.data)
             self.assertEqual(payload["to"],["user@gmail.com"])
     def test_gmail_falls_back_to_ssl_port_465(self):

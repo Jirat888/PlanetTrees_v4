@@ -92,7 +92,8 @@ def send_gmail(to_address,subject,body,config):
             "https://api.resend.com/emails",
             data=payload,
             headers={"Authorization":f"Bearer {resend_api_key}",
-                     "Content-Type":"application/json"},
+                     "Content-Type":"application/json",
+                     "User-Agent":"PlanetTrees/1.0"},
             method="POST",
         )
         try:
