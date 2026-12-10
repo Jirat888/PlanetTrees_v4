@@ -45,6 +45,11 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(j["metrics"]["cost"],352053.2)
         self.assertEqual(self.post(f"/project/{pid}/task/doc",{"status":"done","note":"ตรวจแล้ว"}).status_code,302)
         self.assertEqual(self.client.get(f"/project/{pid}/export").json["updates"]["doc"]["status"],"done")
+    def test_dashboard_links_to_tver_application_forms(self):
+        pid=self.complete()
+        html=self.client.get(f"/project/{pid}").get_data(as_text=True)
+        self.assertIn("ใบขอยื่นเปิดโครงการ T-VER",html)
+        self.assertIn("https://tver.tgo.or.th/database/public-form/standard-form?lang=th",html)
     def test_project_creation_requires_account(self):
         res=self.post("/new",{})
         self.assertEqual(res.status_code,302)
