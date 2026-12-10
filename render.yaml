@@ -23,3 +23,5 @@ services:
           property: connectionString
       - key: SECRET_KEY
         generateValue: true
+      - key: ADMIN_USERNAME
+        value: jirat888

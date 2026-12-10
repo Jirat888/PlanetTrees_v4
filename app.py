@@ -62,6 +62,7 @@ def create_app(config=None):
                       MAX_CONTENT_LENGTH=30*1024*1024, SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
                       GMAIL_ADDRESS=os.environ.get("GMAIL_ADDRESS",""),
                       GMAIL_APP_PASSWORD=os.environ.get("GMAIL_APP_PASSWORD",""),
+                      ADMIN_USERNAME=os.environ.get("ADMIN_USERNAME","").strip().lower(),
                       MAIL_SERVER=os.environ.get("MAIL_SERVER","smtp.gmail.com"),
                       MAIL_PORT=int(os.environ.get("MAIL_PORT","587")),
                       MAIL_USE_TLS=os.environ.get("MAIL_USE_TLS","true").lower()!="false",
@@ -236,7 +237,10 @@ def create_app(config=None):
     @app.context_processor
     def globals_():
         if "csrf" not in session: session["csrf"]=secrets.token_urlsafe(24)
-        return {"csrf":session["csrf"],"steps":STEPS,"today":date.today().isoformat(),"current_user":current_user()}
+        user=current_user()
+        return {"csrf":session["csrf"],"steps":STEPS,"today":date.today().isoformat(),
+                "current_user":user,"is_admin":bool(user and app.config["ADMIN_USERNAME"]
+                and user["username"].lower()==app.config["ADMIN_USERNAME"])}
     @app.before_request
     def protect():
         if request.method=="POST":
@@ -313,6 +317,22 @@ def create_app(config=None):
         project_items=[dict(p)|{"data":json.loads(p["data"])} for p in projects]
         activity_items=[dict(a)|{"details":json.loads(a["details"])} for a in activity]
         return render_template("account.html",user=user,projects=project_items,activity=activity_items)
+    @app.get("/admin/accounts")
+    def admin_accounts():
+        user=current_user()
+        if not user:
+            flash("กรุณาเข้าสู่ระบบก่อนเข้าหน้าผู้ดูแล");return redirect(url_for("login"))
+        if not app.config["ADMIN_USERNAME"] or user["username"].lower()!=app.config["ADMIN_USERNAME"]:
+            abort(403)
+        with closing(conn()) as db:
+            users=db.execute(
+                "SELECT u.id,u.username,u.display_name,u.email,u.created_at,"
+                "COUNT(p.id) AS project_count FROM users u "
+                "LEFT JOIN projects p ON p.owner_id=u.id "
+                "GROUP BY u.id,u.username,u.display_name,u.email,u.created_at "
+                "ORDER BY u.created_at DESC"
+            ).fetchall()
+        return render_template("admin_accounts.html",users=[dict(row) for row in users])
     @app.post("/account/email")
     def update_email():
         uid=session.get("user_id")

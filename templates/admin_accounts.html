@@ -1,0 +1,8 @@
+{% extends 'base.html' %}
+{% block title %}Planet Trees | ผู้ดูแล Accounts{% endblock %}
+{% block content %}
+<section class="hero compact"><div><p class="eyebrow">ADMIN · USER ACCOUNTS</p><h1>บัญชีผู้ใช้ทั้งหมด</h1><p>รายการ account ที่สร้างในระบบ ไม่มีการแสดงรหัสผ่านหรือ password hash</p></div><span class="pill">{{users|length}} Accounts</span></section>
+<section class="card"><div class="table-scroll"><table><thead><tr><th>Username</th><th>ชื่อที่ใช้แสดง</th><th>อีเมล</th><th>สร้างเมื่อ</th><th>โครงการ</th></tr></thead><tbody>
+{% for user in users %}<tr><td>{{user.username}}</td><td>{{user.display_name}}</td><td>{{user.email or '—'}}</td><td>{{user.created_at}}</td><td>{{user.project_count}}</td></tr>{% else %}<tr><td colspan="5">ยังไม่มี Account</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}

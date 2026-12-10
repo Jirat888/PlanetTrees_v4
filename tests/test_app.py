@@ -10,7 +10,7 @@ from learning import QUIZ, score, EXAMPLES, DOCUMENTS
 class FlowTest(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); root=Path(self.tmp.name)
-        self.app=create_app({"TESTING":True,"DATABASE":str(root/"test.sqlite"),"UPLOAD_FOLDER":str(root/"uploads")})
+        self.app=create_app({"TESTING":True,"DATABASE":str(root/"test.sqlite"),"UPLOAD_FOLDER":str(root/"uploads"),"ADMIN_USERNAME":"admin"})
         self.client=self.app.test_client()
         self.client.get("/")
         with self.client.session_transaction() as s:self.csrf=s["csrf"]
@@ -50,6 +50,20 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(res.status_code,302)
         self.assertTrue(res.location.endswith("/login"))
         self.assertIn("กรุณาสมัครสมาชิก",self.client.get(res.location).get_data(as_text=True))
+    def test_admin_accounts_page(self):
+        admin=self.app.test_client()
+        admin.get("/")
+        with admin.session_transaction() as s:csrf=s["csrf"]
+        admin.post("/register",data={"csrf":csrf,"username":"admin","display_name":"Admin","email":"admin@example.com","password":"secret123"})
+        response=admin.get("/admin/accounts")
+        self.assertEqual(response.status_code,200)
+        self.assertIn("admin",response.get_data(as_text=True))
+        self.assertNotIn("password_hash",response.get_data(as_text=True))
+        other=self.app.test_client()
+        other.get("/")
+        with other.session_transaction() as s:csrf=s["csrf"]
+        other.post("/register",data={"csrf":csrf,"username":"member","display_name":"Member","email":"member@example.com","password":"secret123"})
+        self.assertEqual(other.get("/admin/accounts").status_code,403)
     def test_projects_are_private_to_each_account(self):
         pid=self.make()
         project_name="สวนป่าตัวอย่าง (ข้อมูลสมมติ)"
