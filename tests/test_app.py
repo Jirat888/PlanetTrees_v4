@@ -83,6 +83,12 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(send.call_args.args[0],"member@example.com")
         html=admin.get("/admin/accounts").get_data(as_text=True)
         self.assertIn("ส่งแจ้งเตือนสำเร็จ / ล้มเหลว",html)
+    def test_quiz_hints_do_not_reveal_answers(self):
+        for quiz in QUIZ:
+            hint=quiz["hint"]
+            answer=quiz["options"][quiz["correct"]]
+            self.assertNotIn(answer,hint)
+            self.assertGreater(len(hint),20)
     def test_calculation_guides_render_for_every_step(self):
         pid=self.complete()
         for step in range(1,7):
