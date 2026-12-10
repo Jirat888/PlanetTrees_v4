@@ -25,3 +25,9 @@ services:
         generateValue: true
       - key: ADMIN_USERNAME
         value: jirat888
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        value: Planet Trees <onboarding@resend.dev>
+      - key: SITE_URL
+        value: https://planet-trees-v4.onrender.com

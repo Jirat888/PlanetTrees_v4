@@ -149,7 +149,8 @@ def create_app(config=None):
                       MAIL_PORT=int(os.environ.get("MAIL_PORT","587")),
                       MAIL_USE_TLS=os.environ.get("MAIL_USE_TLS","true").lower()!="false",
                       MAIL_USE_SSL=os.environ.get("MAIL_USE_SSL","false").lower()=="true",
-                      SITE_URL=os.environ.get("SITE_URL","http://127.0.0.1:5000"),
+                      SITE_URL=os.environ.get("SITE_URL") or os.environ.get("RENDER_EXTERNAL_URL")
+                      or "http://127.0.0.1:5000",
                       START_NOTIFICATION_WORKER=False,
                       NOTIFICATION_CHECK_SECONDS=86400)
     if config: app.config.update(config)

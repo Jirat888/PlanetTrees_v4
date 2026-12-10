@@ -97,6 +97,7 @@ class FlowTest(unittest.TestCase):
         with admin.session_transaction() as s:csrf=s["csrf"]
         with patch("app.send_gmail") as send:
             with patch("app.threading.Thread") as thread:
+                admin.application.config["SITE_URL"]="https://planet-trees-v4.onrender.com"
                 response=admin.post("/admin/accounts/send-reminder",data={"csrf":csrf,"recipient_ids":str(member_id)})
                 self.assertEqual(response.status_code,302)
                 thread.assert_called_once()
@@ -105,6 +106,7 @@ class FlowTest(unittest.TestCase):
                 target(*thread.call_args.kwargs["args"])
                 send.assert_called_once()
                 self.assertEqual(send.call_args.args[0],"member@example.com")
+                self.assertIn("https://planet-trees-v4.onrender.com/account",send.call_args.args[2])
         html=admin.get("/admin/accounts").get_data(as_text=True)
         self.assertIn("ส่งแจ้งเตือนสำเร็จ / ล้มเหลว",html)
     def test_quiz_hints_do_not_reveal_answers(self):
@@ -231,6 +233,11 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(request.get_header("User-agent"),"PlanetTrees/1.0")
             payload=__import__("json").loads(request.data)
             self.assertEqual(payload["to"],["user@gmail.com"])
+    def test_email_links_use_configured_site_url(self):
+        app=create_app({"TESTING":True,"DATABASE":str(Path(self.tmp.name)/"site-url.sqlite"),
+                        "UPLOAD_FOLDER":str(Path(self.tmp.name)/"site-url-uploads"),
+                        "SITE_URL":"https://planet-trees-v4.onrender.com"})
+        self.assertEqual(app.config["SITE_URL"],"https://planet-trees-v4.onrender.com")
     def test_gmail_falls_back_to_ssl_port_465(self):
         config={"GMAIL_ADDRESS":"sender@gmail.com","GMAIL_APP_PASSWORD":"app-password",
                 "MAIL_SERVER":"smtp.gmail.com","MAIL_PORT":587,"MAIL_USE_TLS":True}
