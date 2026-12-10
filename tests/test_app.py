@@ -83,6 +83,12 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(send.call_args.args[0],"member@example.com")
         html=admin.get("/admin/accounts").get_data(as_text=True)
         self.assertIn("ส่งแจ้งเตือนสำเร็จ / ล้มเหลว",html)
+    def test_calculation_guides_render_for_every_step(self):
+        pid=self.complete()
+        for step in range(1,7):
+            html=self.client.get(f"/project/{pid}/step/{step}").get_data(as_text=True)
+            self.assertIn("วิธีคำนวณ · สมการ · แหล่งข้อมูล",html)
+            self.assertIn("calculation-guide",html)
     def test_projects_are_private_to_each_account(self):
         pid=self.make()
         project_name="สวนป่าตัวอย่าง (ข้อมูลสมมติ)"
