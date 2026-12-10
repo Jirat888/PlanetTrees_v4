@@ -86,10 +86,15 @@ class FlowTest(unittest.TestCase):
             member_id=db.execute("SELECT id FROM users WHERE username='member'").fetchone()[0]
         with admin.session_transaction() as s:csrf=s["csrf"]
         with patch("app.send_gmail") as send:
-            response=admin.post("/admin/accounts/send-reminder",data={"csrf":csrf,"recipient_ids":str(member_id)})
-            self.assertEqual(response.status_code,302)
-            send.assert_called_once()
-            self.assertEqual(send.call_args.args[0],"member@example.com")
+            with patch("app.threading.Thread") as thread:
+                response=admin.post("/admin/accounts/send-reminder",data={"csrf":csrf,"recipient_ids":str(member_id)})
+                self.assertEqual(response.status_code,302)
+                thread.assert_called_once()
+                thread.return_value.start.assert_called_once()
+                target=thread.call_args.kwargs["target"]
+                target(*thread.call_args.kwargs["args"])
+                send.assert_called_once()
+                self.assertEqual(send.call_args.args[0],"member@example.com")
         html=admin.get("/admin/accounts").get_data(as_text=True)
         self.assertIn("ส่งแจ้งเตือนสำเร็จ / ล้มเหลว",html)
     def test_quiz_hints_do_not_reveal_answers(self):

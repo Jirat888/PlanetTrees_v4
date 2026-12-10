@@ -417,35 +417,39 @@ def create_app(config=None):
                 continue
         if not selected:
             flash("กรุณาเลือกผู้รับอย่างน้อยหนึ่ง account");return redirect(url_for("admin_accounts"))
-        sent=0
-        failed=0
-        for uid in selected:
-            with closing(conn()) as db:
-                recipient=db.execute(
-                    "SELECT id,username,display_name,email FROM users WHERE id=?",(uid,)
-                ).fetchone()
-            if not recipient or not recipient["email"]:
-                failed+=1
-                record_activity(uid,"admin_3_month_notification_failed",
-                                {"reason":"recipient_has_no_email","sent_by":user["username"]})
-                continue
-            body=(f"สวัสดี {recipient['display_name']}\n\n"
-                  "ถึงเวลาตรวจสอบความคืบหน้าของต้นไม้รอบ 3 เดือนแล้ว\n"
-                  "กรุณากรอกความสูง เส้นผ่านศูนย์กลาง จำนวนต้นรอด และสถานะต้นไม้ล่าสุดได้ที่:\n"
-                  f"{app.config['SITE_URL'].rstrip('/')}/account")
-            try:
-                send_gmail(recipient["email"],"Planet Trees - แจ้งเตือนความคืบหน้ารอบ 3 เดือน",
-                           body,app.config)
-            except (RuntimeError,smtplib.SMTPException,OSError) as exc:
-                failed+=1
-                app.logger.error("Admin reminder failed for user %s: %s",uid,exc)
-                record_activity(uid,"admin_3_month_notification_failed",
-                                {"reason":str(exc),"sent_by":user["username"]})
-                continue
-            sent+=1
-            record_activity(uid,"admin_3_month_notification_sent",
-                            {"sent_by":user["username"]})
-        flash(f"ส่งอีเมลแจ้งเตือนแล้ว {sent} รายการ · ล้มเหลว {failed} รายการ")
+        def send_selected_reminders(recipient_ids,admin_username):
+            sent=0
+            failed=0
+            for uid in recipient_ids:
+                with closing(conn()) as db:
+                    recipient=db.execute(
+                        "SELECT id,username,display_name,email FROM users WHERE id=?",(uid,)
+                    ).fetchone()
+                if not recipient or not recipient["email"]:
+                    failed+=1
+                    record_activity(uid,"admin_3_month_notification_failed",
+                                    {"reason":"recipient_has_no_email","sent_by":admin_username})
+                    continue
+                body=(f"สวัสดี {recipient['display_name']}\n\n"
+                      "ถึงเวลาตรวจสอบความคืบหน้าของต้นไม้รอบ 3 เดือนแล้ว\n"
+                      "กรุณากรอกความสูง เส้นผ่านศูนย์กลาง จำนวนต้นรอด และสถานะต้นไม้ล่าสุดได้ที่:\n"
+                      f"{app.config['SITE_URL'].rstrip('/')}/account")
+                try:
+                    send_gmail(recipient["email"],"Planet Trees - แจ้งเตือนความคืบหน้ารอบ 3 เดือน",
+                               body,app.config)
+                except (RuntimeError,smtplib.SMTPException,OSError) as exc:
+                    failed+=1
+                    app.logger.error("Admin reminder failed for user %s: %s",uid,exc)
+                    record_activity(uid,"admin_3_month_notification_failed",
+                                    {"reason":str(exc),"sent_by":admin_username})
+                    continue
+                sent+=1
+                record_activity(uid,"admin_3_month_notification_sent",
+                                {"sent_by":admin_username})
+            app.logger.info("Admin reminder completed: sent=%s failed=%s",sent,failed)
+        threading.Thread(target=send_selected_reminders,args=(selected,user["username"]),
+                         name="admin-reminders",daemon=True).start()
+        flash(f"กำลังส่งอีเมลแจ้งเตือนถึง {len(selected)} account · ผลส่งจะอัปเดตในสถิติ")
         return redirect(url_for("admin_accounts"))
     @app.post("/account/email")
     def update_email():
