@@ -57,8 +57,9 @@ def send_gmail(to_address,subject,body,config):
 
 def create_app(config=None):
     app=Flask(__name__,instance_path=str(ROOT/"instance"))
-    app.config.update(DATABASE=str(ROOT/"instance"/"projects.sqlite3"),UPLOAD_FOLDER=str(ROOT/"instance"/"uploads"),
-                      MAX_CONTENT_LENGTH=30*1024*1024, SECRET_KEY=secrets.token_hex(32),
+    app.config.update(DATABASE=str(ROOT/"instance"/"projects.sqlite3"),DATABASE_URL=os.environ.get("DATABASE_URL",""),
+                      UPLOAD_FOLDER=str(ROOT/"instance"/"uploads"),
+                      MAX_CONTENT_LENGTH=30*1024*1024, SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
                       GMAIL_ADDRESS=os.environ.get("GMAIL_ADDRESS",""),
                       GMAIL_APP_PASSWORD=os.environ.get("GMAIL_APP_PASSWORD",""),
                       MAIL_SERVER=os.environ.get("MAIL_SERVER","smtp.gmail.com"),
@@ -69,27 +70,77 @@ def create_app(config=None):
                       START_NOTIFICATION_WORKER=False,
                       NOTIFICATION_CHECK_SECONDS=86400)
     if config: app.config.update(config)
-    Path(app.config["DATABASE"]).parent.mkdir(parents=True,exist_ok=True)
+    if not app.config["DATABASE_URL"]:
+        Path(app.config["DATABASE"]).parent.mkdir(parents=True,exist_ok=True)
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True,exist_ok=True)
+    class DatabaseConnection:
+        def __init__(self, connection, postgres):
+            self.connection=connection
+            self.postgres=postgres
+            self.cursor=None
+        def execute(self, sql, params=()):
+            if self.postgres:
+                sql=sql.replace("?", "%s").replace("datetime('now')","CURRENT_TIMESTAMP::TEXT")
+                trimmed=sql.lstrip()
+                if trimmed.startswith("INSERT OR IGNORE INTO"):
+                    sql=sql.replace("INSERT OR IGNORE INTO","INSERT INTO",1).rstrip(";")+" ON CONFLICT DO NOTHING"
+                elif trimmed.startswith("INSERT INTO") and "RETURNING" not in sql:
+                    sql=sql.rstrip(";")+" RETURNING id"
+                self.cursor=self.connection.cursor()
+            else:
+                self.cursor=self.connection.cursor()
+            self.cursor.execute(sql,params)
+            return self
+        def fetchone(self):
+            return self.cursor.fetchone()
+        def fetchall(self):
+            return self.cursor.fetchall()
+        @property
+        def lastrowid(self):
+            if self.postgres:
+                row=self.cursor.fetchone()
+                return row["id"] if row else None
+            return self.cursor.lastrowid
+        def commit(self):
+            self.connection.commit()
+        def close(self):
+            self.connection.close()
     def conn():
-        db=sqlite3.connect(app.config["DATABASE"])
-        db.row_factory=sqlite3.Row
-        return db
+        database_url=app.config["DATABASE_URL"]
+        if database_url:
+            import psycopg2
+            from psycopg2.extras import RealDictCursor
+            connection=psycopg2.connect(database_url,cursor_factory=RealDictCursor)
+            return DatabaseConnection(connection,True)
+        connection=sqlite3.connect(app.config["DATABASE"])
+        connection.row_factory=sqlite3.Row
+        return DatabaseConnection(connection,False)
     with closing(conn()) as db:
-        db.execute("CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, data TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0, reached INTEGER NOT NULL DEFAULT 1, updates TEXT NOT NULL DEFAULT '{}')")
-        columns={row["name"] for row in db.execute("PRAGMA table_info(projects)").fetchall()}
-        if "owner_id" not in columns:
-            db.execute("ALTER TABLE projects ADD COLUMN owner_id INTEGER")
-        if "completed_at" not in columns:
-            db.execute("ALTER TABLE projects ADD COLUMN completed_at TEXT")
-        db.execute("UPDATE projects SET completed_at=datetime('now') WHERE completed=1 AND completed_at IS NULL")
-        db.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, display_name TEXT NOT NULL, created_at TEXT NOT NULL)")
-        user_columns={row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()}
-        if "email" not in user_columns:
-            db.execute("ALTER TABLE users ADD COLUMN email TEXT")
-        db.execute("CREATE TABLE IF NOT EXISTS account_activity (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)")
-        db.execute("CREATE TABLE IF NOT EXISTS tree_progress (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, measured_at TEXT NOT NULL, height_m TEXT, diameter_cm TEXT, alive_count INTEGER, condition TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)")
-        db.execute("CREATE TABLE IF NOT EXISTS project_notifications (project_id INTEGER NOT NULL, period_key TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY(project_id,period_key))")
+        if app.config["DATABASE_URL"]:
+            db.execute("CREATE TABLE IF NOT EXISTS projects (id SERIAL PRIMARY KEY, data TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0, reached INTEGER NOT NULL DEFAULT 1, updates TEXT NOT NULL DEFAULT '{}', owner_id INTEGER, completed_at TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, display_name TEXT NOT NULL, email TEXT, created_at TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS account_activity (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS tree_progress (id SERIAL PRIMARY KEY, project_id INTEGER NOT NULL, measured_at TEXT NOT NULL, height_m TEXT, diameter_cm TEXT, alive_count INTEGER, condition TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS project_notifications (project_id INTEGER NOT NULL, period_key TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY(project_id,period_key))")
+            db.execute("ALTER TABLE projects ADD COLUMN IF NOT EXISTS owner_id INTEGER")
+            db.execute("ALTER TABLE projects ADD COLUMN IF NOT EXISTS completed_at TEXT")
+            db.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT")
+            db.execute("UPDATE projects SET completed_at=CURRENT_TIMESTAMP::TEXT WHERE completed=1 AND completed_at IS NULL")
+        else:
+            db.execute("CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, data TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0, reached INTEGER NOT NULL DEFAULT 1, updates TEXT NOT NULL DEFAULT '{}')")
+            columns={row["name"] for row in db.execute("PRAGMA table_info(projects)").fetchall()}
+            if "owner_id" not in columns:
+                db.execute("ALTER TABLE projects ADD COLUMN owner_id INTEGER")
+            if "completed_at" not in columns:
+                db.execute("ALTER TABLE projects ADD COLUMN completed_at TEXT")
+            db.execute("UPDATE projects SET completed_at=datetime('now') WHERE completed=1 AND completed_at IS NULL")
+            db.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, display_name TEXT NOT NULL, created_at TEXT NOT NULL)")
+            user_columns={row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()}
+            if "email" not in user_columns:
+                db.execute("ALTER TABLE users ADD COLUMN email TEXT")
+            db.execute("CREATE TABLE IF NOT EXISTS account_activity (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS tree_progress (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, measured_at TEXT NOT NULL, height_m TEXT, diameter_cm TEXT, alive_count INTEGER, condition TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS project_notifications (project_id INTEGER NOT NULL, period_key TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY(project_id,period_key))")
         db.execute("CREATE INDEX IF NOT EXISTS projects_owner_idx ON projects(owner_id)")
         db.execute("CREATE INDEX IF NOT EXISTS account_activity_user_idx ON account_activity(user_id, id DESC)")
         db.execute("CREATE INDEX IF NOT EXISTS tree_progress_project_idx ON tree_progress(project_id, measured_at DESC)")
