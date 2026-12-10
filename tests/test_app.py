@@ -17,7 +17,14 @@ class FlowTest(unittest.TestCase):
     def tearDown(self):self.tmp.cleanup()
     def post(self,path,data):
         return self.client.post(path,data={"csrf":self.csrf,**data},follow_redirects=False)
+    def ensure_account(self):
+        with self.client.session_transaction() as s:
+            if s.get("user_id"): return
+        res=self.post("/register",{"username":"testuser","display_name":"Test User","email":"test@example.com","password":"secret123"})
+        self.assertEqual(res.status_code,302)
+        with self.client.session_transaction() as s:self.csrf=s["csrf"]
     def make(self, sample=True):
+        self.ensure_account()
         res=self.post("/new",{"demo":"yes"} if sample else {})
         self.assertEqual(res.status_code,302)
         return int(res.location.split("/")[2])
@@ -38,6 +45,11 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(j["metrics"]["cost"],352053.2)
         self.assertEqual(self.post(f"/project/{pid}/task/doc",{"status":"done","note":"ตรวจแล้ว"}).status_code,302)
         self.assertEqual(self.client.get(f"/project/{pid}/export").json["updates"]["doc"]["status"],"done")
+    def test_project_creation_requires_account(self):
+        res=self.post("/new",{})
+        self.assertEqual(res.status_code,302)
+        self.assertTrue(res.location.endswith("/login"))
+        self.assertIn("กรุณาสมัครสมาชิก",self.client.get(res.location).get_data(as_text=True))
     def test_gate_and_revise(self):
         pid=self.make(False)
         self.assertEqual(self.client.get(f"/project/{pid}/checklist").status_code,302)

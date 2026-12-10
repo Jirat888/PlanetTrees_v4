@@ -289,6 +289,9 @@ def create_app(config=None):
         flash("ส่งอีเมลทดสอบสำเร็จ กรุณาตรวจสอบกล่องจดหมาย");return redirect(url_for("account"))
     @app.post("/new")
     def new():
+        if not session.get("user_id"):
+            flash("กรุณาสมัครสมาชิกหรือเข้าสู่ระบบก่อนสร้างโครงการ")
+            return redirect(url_for("login"))
         data=demo() if request.form.get("demo")=="yes" else {}
         for i in range(len(QUIZ)): data.pop(f"learn_q{i}", None)
         pid=insert(data,session.get("user_id"))
