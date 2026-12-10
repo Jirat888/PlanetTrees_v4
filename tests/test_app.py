@@ -1,0 +1,208 @@
+"""Run from project root: python -m unittest discover -s tests -v"""
+import io, sqlite3, tempfile, unittest
+from contextlib import closing
+from datetime import date, timedelta
+from pathlib import Path
+from unittest.mock import patch
+from app import create_app, FIELDS, send_gmail
+from logic import demo, validate, metrics, growth, checklist, TREES, SPECIES_DATABASE
+from learning import QUIZ, score, EXAMPLES, DOCUMENTS
+class FlowTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(); root=Path(self.tmp.name)
+        self.app=create_app({"TESTING":True,"DATABASE":str(root/"test.sqlite"),"UPLOAD_FOLDER":str(root/"uploads")})
+        self.client=self.app.test_client()
+        self.client.get("/")
+        with self.client.session_transaction() as s:self.csrf=s["csrf"]
+    def tearDown(self):self.tmp.cleanup()
+    def post(self,path,data):
+        return self.client.post(path,data={"csrf":self.csrf,**data},follow_redirects=False)
+    def make(self, sample=True):
+        res=self.post("/new",{"demo":"yes"} if sample else {})
+        self.assertEqual(res.status_code,302)
+        return int(res.location.split("/")[2])
+    def complete(self):
+        pid=self.make();d=demo()
+        for step in range(1,7):
+            path=f"/project/{pid}/step/{step}"
+            self.assertEqual(self.client.get(path).status_code,200)
+            res=self.post(path,{k:d.get(k,"") for k in FIELDS[step].split()})
+            self.assertEqual(res.status_code,302,res.get_data(as_text=True)[:1500])
+        return pid
+    def test_full_demo(self):
+        pid=self.complete()
+        for suffix in ["","/simulation","/checklist","/export"]:
+            self.assertEqual(self.client.get(f"/project/{pid}"+suffix).status_code,200)
+        j=self.client.get(f"/project/{pid}/export").json
+        self.assertEqual(j["metrics"]["count"],850)
+        self.assertEqual(j["metrics"]["cost"],352053.2)
+        self.assertEqual(self.post(f"/project/{pid}/task/doc",{"status":"done","note":"ตรวจแล้ว"}).status_code,302)
+        self.assertEqual(self.client.get(f"/project/{pid}/export").json["updates"]["doc"]["status"],"done")
+    def test_gate_and_revise(self):
+        pid=self.make(False)
+        self.assertEqual(self.client.get(f"/project/{pid}/checklist").status_code,302)
+        r=self.post(f"/project/{pid}/step/1",{"name":"Test","role":"other","permission":"no"})
+        self.assertEqual(r.status_code,200)
+        self.assertIn("ยังไม่มีสิทธิ",r.get_data(as_text=True))
+        self.assertTrue(self.client.get(f"/project/{pid}/step/4").location.endswith("/step/1"))
+        pid=self.complete()
+        self.post(f"/project/{pid}/step/1",{"name":"Test","role":"other","permission":"no"})
+        self.assertEqual(self.client.get(f"/project/{pid}/simulation").status_code,302)
+    def test_real_upload(self):
+        pid=self.make(False);d=demo()
+        for step in (1,2,3):
+            self.assertEqual(self.post(f"/project/{pid}/step/{step}",{k:d.get(k,"") for k in FIELDS[step].split()}).status_code,302)
+        fields={k:d.get(k,"") for k in FIELDS[4].split()}
+        # deed is both an ordinary input and a file; MultiDict carries both values.
+        from werkzeug.datastructures import MultiDict
+        payload=MultiDict([("csrf",self.csrf),*fields.items(),*[(k,(io.BytesIO(b"%PDF-1.4 test"),k+".pdf")) for k in ("aerial","deed","history")]])
+        res=self.client.post(f"/project/{pid}/step/4",data=payload,content_type="multipart/form-data")
+        self.assertEqual(res.status_code,302)
+        self.assertEqual(len(list((Path(self.tmp.name)/"uploads").iterdir())),3)
+    def test_account_registration_login_and_activity(self):
+        r=self.post("/register",{"username":"alice","display_name":"Alice","email":"alice@gmail.com","password":"secret123"})
+        self.assertEqual(r.status_code,302)
+        with self.client.session_transaction() as s:
+            uid=s["user_id"];self.csrf=s["csrf"]
+        self.assertEqual(self.client.get("/account").status_code,200)
+        self.assertIn("Alice",self.client.get("/account").get_data(as_text=True))
+        self.assertIn("alice@gmail.com",self.client.get("/account").get_data(as_text=True))
+        with patch("app.send_gmail") as send:
+            self.assertEqual(self.post("/account/test-email",{}).status_code,302)
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[0],"alice@gmail.com")
+        pid=self.make(False)
+        with closing(sqlite3.connect(Path(self.tmp.name)/"test.sqlite")) as db:
+            self.assertEqual(db.execute("SELECT owner_id FROM projects WHERE id=?",(pid,)).fetchone()[0],uid)
+        account=self.client.get("/account").get_data(as_text=True)
+        self.assertIn("สร้างโครงการ",account)
+        self.assertIn("โครงการที่ยังไม่ตั้งชื่อ",account)
+        self.assertEqual(self.post("/logout",{}).status_code,302)
+        with self.client.session_transaction() as s:
+            self.assertNotIn("user_id",s);self.csrf=s["csrf"]
+        self.assertEqual(self.post("/login",{"username":"alice","password":"secret123"}).status_code,302)
+        with self.client.session_transaction() as s:
+            self.assertEqual(s["user_id"],uid);self.csrf=s["csrf"]
+        self.assertEqual(self.client.get("/account").status_code,200)
+        self.assertEqual(self.post("/login",{"username":"alice","password":"wrong"}).status_code,200)
+    def test_gmail_sender(self):
+        config={"GMAIL_ADDRESS":"sender@gmail.com","GMAIL_APP_PASSWORD":"app-password",
+                "MAIL_SERVER":"smtp.gmail.com","MAIL_PORT":587,"MAIL_USE_TLS":True}
+        with patch("app.smtplib.SMTP") as smtp:
+            server=smtp.return_value.__enter__.return_value
+            send_gmail("user@gmail.com","Test","Hello",config)
+            server.starttls.assert_called_once()
+            server.login.assert_called_once_with("sender@gmail.com","app-password")
+            server.send_message.assert_called_once()
+            message=server.send_message.call_args.args[0]
+            self.assertEqual(message["To"],"user@gmail.com")
+            self.assertEqual(message["Subject"],"Test")
+    def test_gmail_falls_back_to_ssl_port_465(self):
+        config={"GMAIL_ADDRESS":"sender@gmail.com","GMAIL_APP_PASSWORD":"app-password",
+                "MAIL_SERVER":"smtp.gmail.com","MAIL_PORT":587,"MAIL_USE_TLS":True}
+        with patch("app.smtplib.SMTP") as smtp, patch("app.smtplib.SMTP_SSL") as smtp_ssl:
+            smtp.return_value.__enter__.return_value.starttls.side_effect=__import__("smtplib").SMTPServerDisconnected(
+                "Connection unexpectedly closed")
+            send_gmail("user@gmail.com","Test","Hello",config)
+            smtp_ssl.assert_called_once_with("smtp.gmail.com",465,timeout=15)
+            ssl_server=smtp_ssl.return_value.__enter__.return_value
+            ssl_server.starttls.assert_not_called()
+            ssl_server.login.assert_called_once_with("sender@gmail.com","app-password")
+            ssl_server.send_message.assert_called_once()
+    def test_gmail_falls_back_when_starttls_not_supported(self):
+        config={"GMAIL_ADDRESS":"sender@gmail.com","GMAIL_APP_PASSWORD":"app-password",
+                "MAIL_SERVER":"smtp.gmail.com","MAIL_PORT":587,"MAIL_USE_TLS":True}
+        with patch("app.smtplib.SMTP") as smtp, patch("app.smtplib.SMTP_SSL") as smtp_ssl:
+            smtp.return_value.__enter__.return_value.starttls.side_effect=__import__("smtplib").SMTPNotSupportedError(
+                "STARTTLS extension not supported by server")
+            send_gmail("user@gmail.com","Test","Hello",config)
+            smtp_ssl.assert_called_once_with("smtp.gmail.com",465,timeout=15)
+            ssl_server=smtp_ssl.return_value.__enter__.return_value
+            ssl_server.starttls.assert_not_called()
+            ssl_server.login.assert_called_once_with(
+                "sender@gmail.com","app-password")
+    def test_tree_progress_and_3_month_notification(self):
+        self.post("/register",{"username":"alice","display_name":"Alice","email":"alice@gmail.com","password":"secret123"})
+        with self.client.session_transaction() as s:
+            self.csrf=s["csrf"]
+        pid=self.complete()
+        self.assertEqual(self.post(f"/project/{pid}/tree-progress",
+                                   {"measured_at":date.today().isoformat(),"height_m":"1.5",
+                                    "diameter_cm":"2.4","alive_count":"800","condition":"healthy",
+                                    "notes":"ต้นไม้เติบโตดี"}).status_code,302)
+        with closing(sqlite3.connect(Path(self.tmp.name)/"test.sqlite")) as db:
+            row=db.execute("SELECT height_m,diameter_cm,alive_count,notes FROM tree_progress WHERE project_id=?",(pid,)).fetchone()
+            self.assertEqual(row,("1.5","2.4",800,"ต้นไม้เติบโตดี"))
+            old_completion=(date.today()-timedelta(days=180)).isoformat()
+            db.execute("UPDATE projects SET completed_at=? WHERE id=?",(old_completion,pid))
+            db.commit()
+        with patch("app.send_gmail") as send:
+            process=self.app.extensions["process_due_notifications"]
+            self.assertEqual(process(),2)
+            self.assertEqual(process(),0)
+            self.assertEqual(send.call_count,2)
+            body=send.call_args.args[2]
+            self.assertIn("ตอนนี้การปลูกของคุณเป็นยังไงบ้าง ถึงเวลาตรวจสอบต้นไม้และทำการวัดค่าใหม่เพื่ออัพเดทข้อมูลได้แล้ว",body)
+            self.assertIn(f"/project/{pid}/tree-progress",body)
+        with closing(sqlite3.connect(Path(self.tmp.name)/"test.sqlite")) as db:
+            periods=[row[0] for row in db.execute(
+                "SELECT period_key FROM project_notifications WHERE project_id=? ORDER BY period_key",(pid,)
+            ).fetchall()]
+            self.assertEqual(periods,["3-month-1","3-month-2"])
+    def test_interactive_learning(self):
+        pid=self.make();d=demo()
+        self.assertEqual(self.post(f"/project/{pid}/step/1",{k:d.get(k,"") for k in FIELDS[1].split()}).status_code,302)
+        path=f"/project/{pid}/step/2"
+        html=self.client.get(path).get_data(as_text=True)
+        self.assertIn("ดูคำใบ้",html)
+        self.assertNotIn("เรียงลำดับทั้ง 8",html)
+        self.assertNotIn("Flowchart",html)
+        self.assertEqual(html.count('data-quiz-index='),len(QUIZ))
+        self.assertNotIn('value="1" checked',html)
+        fields={k:d.get(k,"") for k in FIELDS[2].split()}
+        wrong=fields|{"learn_q0":"0"}
+        r=self.post(path,wrong)
+        self.assertEqual(r.status_code,200)
+        self.assertIn("ยังไม่ถูก",r.get_data(as_text=True))
+        self.assertEqual(score(wrong),len(QUIZ)-1)
+        self.assertEqual(self.post(path,fields).status_code,302)
+        self.assertEqual(self.post(f"/project/{pid}/step/3",{k:d.get(k,"") for k in FIELDS[3].split()}).status_code,302)
+        html=self.client.get(f"/project/{pid}/step/4").get_data(as_text=True)
+        for example in EXAMPLES.values(): self.assertIn(example,html)
+        for doc in DOCUMENTS.values():
+            for item in doc["items"]: self.assertIn(item,html)
+        self.assertEqual(html.count("สิ่งที่ควรมีในเอกสาร"),3)
+        self.assertNotIn("Flowchart",html)
+
+    def test_rules(self):
+        d=demo()
+        self.assertEqual(len(TREES),58)
+        self.assertEqual(len(SPECIES_DATABASE),58)
+        self.assertEqual(growth(d,5)["height"],11.6)
+        self.assertEqual(growth(d,5)["alive"],765)
+        self.assertIsNone(growth(d,0)["dbh"])
+        self.assertIsNone(growth(d,1)["co2_t"])
+        self.assertAlmostEqual(growth(d,5)["co2_t"],0.045*(10.2**2*11.6)**.913*.47*44/12*765/1000,places=3)
+        self.assertEqual(metrics(d|{"spacing":"2","row_spacing":"4"})["count"],1700)
+        self.assertNotEqual(growth(d|{"tree":"พะยูง"},5)["height"],growth(d,5)["height"])
+        self.assertTrue(validate(5,d|{"tree":"แดง"}))
+        pradu=d|{"tree":"ประดู่ป่า"}
+        self.assertEqual(growth(pradu,5)["dbh"],2.90)
+        self.assertEqual(growth(pradu|{"spacing":"2"},5)["dbh"],3.34)
+        self.assertGreater(growth(pradu,5)["co2_t"],0)
+        self.assertFalse(validate(5,pradu))
+        self.assertTrue(validate(5,pradu|{"spacing":"10"}))
+        custom=d|{"tree":"แดง","growth_mode":"manual","growth_source":"ตัวอย่าง","wood_density":"0.7","density_source":"ตัวอย่าง"}
+        self.assertFalse(validate(5,custom))
+        self.assertIsNotNone(growth(custom,5)["co2_t"])
+        self.assertIsNone(growth(custom|{"wood_density":""},5)["co2_t"])
+        self.assertGreater(growth(d,5)["cumulative_creditable_t"],0)
+        self.assertEqual(growth(d|{"project_emissions_t":"999999"},5)["cumulative_creditable_t"],0)
+        credit=d|{"baseline_co2e_t":"0","leakage_pct":"10","uncertainty_pct":"5","project_emissions_t":"0"}
+        self.assertGreater(growth(credit,5)["cumulative_creditable_t"],0)
+        self.assertTrue(any(t["id"]=="risk" for t in checklist(d)))
+        self.assertTrue(validate(2,d|{"learn_q0":"0"}))
+        self.assertTrue(validate(3,d|{"land":"some","land_ready":"no"}))
+        self.assertTrue(validate(5,d|{"plant_type":"garden"}))
+        self.assertTrue(validate(6,d|{"budget":"1","fund_ready":"no"}))
+if __name__=="__main__":unittest.main()

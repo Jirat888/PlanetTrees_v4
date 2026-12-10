@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}Planet Trees | บันทึกความคืบหน้าต้นไม้{% endblock %}
+{% block content %}
+<div class="section-head"><div><p class="eyebrow">TREE PROGRESS</p><h1>บันทึกความคืบหน้าต้นไม้</h1><p class="muted">{{d.name}} · {{d.tree}} · แผน {{'{:,}'.format(m.count)}} ต้น</p></div><a class="button secondary" href="{{url_for('dashboard',pid=pid)}}">ภาพรวมโครงการ</a></div>
+{% if errors %}<div class="notice warn"><b>ยังบันทึกไม่ได้</b><ul>{% for error in errors %}<li>{{error}}</li>{% endfor %}</ul></div>{% endif %}
+<section class="card"><h2>เพิ่มข้อมูลการตรวจสอบ</h2><p>กรอกอย่างน้อยหนึ่งค่าและบันทึกวันที่ตรวจจริง การวัดซ้ำทุก 3 เดือนช่วยเปรียบเทียบกับแผนเดิม</p>
+<form method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+<div class="grid2"><label class="field"><span>วันตรวจสอบ</span><input name="measured_at" type="date" value="{{today}}" max="{{today}}" required></label>
+<label class="field"><span>สถานะต้นไม้</span><select name="condition"><option value="">ไม่ได้ระบุ</option><option value="healthy">สุขภาพดี</option><option value="watch">ต้องติดตาม</option><option value="issue">พบปัญหา</option></select></label>
+<label class="field"><span>ความสูงเฉลี่ย (m)</span><input name="height_m" type="number" min="0" step="any" placeholder="เช่น 1.5"></label>
+<label class="field"><span>เส้นผ่านศูนย์กลางเฉลี่ย (cm)</span><input name="diameter_cm" type="number" min="0" step="any" placeholder="เช่น 2.4"></label>
+<label class="field"><span>จำนวนต้นรอด</span><input name="alive_count" type="number" min="0" max="{{m.count}}" step="1" placeholder="เช่น 820"></label></div>
+<label class="field"><span>บันทึกผลตรวจ หรือปัญหา</span><textarea name="notes" rows="4" maxlength="2000" placeholder="เช่น ตรวจพบต้นแห้ง 3 ต้น ต้องรดน้ำเพิ่ม"></textarea></label>
+<div class="actions"><button class="primary" type="submit">บันทึกข้อมูลต้นไม้</button></div></form></section>
+<section class="card"><h2>ประวัติการตรวจสอบ</h2>
+{% if progress %}<div class="table-scroll"><table><thead><tr><th>วันที่</th><th>สูง (m)</th><th>DBH (cm)</th><th>ต้นรอด</th><th>สถานะ</th><th>บันทึก</th></tr></thead><tbody>
+{% for row in progress %}<tr><td>{{row.measured_at}}</td><td>{{row.height_m or '—'}}</td><td>{{row.diameter_cm or '—'}}</td><td>{{row.alive_count if row.alive_count is not none else '—'}}</td><td>{{{'healthy':'สุขภาพดี','watch':'ต้องติดตาม','issue':'พบปัญหา'}.get(row.condition,'ไม่ได้ระบุ')}}</td><td>{{row.notes or '—'}}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="empty">ยังไม่มีข้อมูลการตรวจสอบ เพิ่มข้อมูลครั้งแรกด้านบนได้เลย</p>{% endif %}</section>
+{% endblock %}

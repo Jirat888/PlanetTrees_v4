@@ -1,0 +1,16 @@
+<section class="learn-panel"><h2>สำรวจแปลงจากแผนที่</h2>
+<p>คลิกตำแหน่งแปลง หรือกรอกพิกัด แล้วค้นข้อมูลภูมิประเทศและสภาพอากาศย้อนหลัง ค่าที่ได้เป็นค่าประมาณบริเวณหมุด</p>
+<div id="plotMap" style="height:310px;background:#e8eee9"></div>
+<button type="button" id="drawBoundary">วาดขอบเขตแปลง</button>
+<button type="button" id="finishBoundary" hidden>ใช้พื้นที่ภายในขอบเขต</button>
+<input type="hidden" name="boundary" value="{{d.get('boundary','')}}">
+<small id="boundaryStatus" role="status">คลิกจุดมุมตามลำดับรอบแปลงอย่างน้อย 3 จุด</small>
+<div class="grid2">{{inp('latitude','ละติจูด','number','','เช่น 14.70',-90,90)}}{{inp('longitude','ลองจิจูด','number','','เช่น 101.40',-180,180)}}</div>
+<button type="button" id="lookup">ค้นข้อมูลจากพิกัด</button>
+<p id="geoStatus" role="status"></p><div id="geoPreview"></div>
+<button type="button" hidden id="applyGeo">ใช้ค่าที่พบกับแปลงนี้</button>
+<p>วาดขอบเขตเพื่อประมาณพื้นที่ หรือกรอกจำนวนไร่ในช่องด้านล่าง หมุดใช้ระบุตำแหน่งเท่านั้น</p>
+{{inp('humidity','ความชื้นสัมพัทธ์เฉลี่ย (%)','number','','เช่น 72',0,100)}}
+{{inp('terrain','ลักษณะภูมิประเทศโดยประมาณ','text','','เช่น พื้นที่ลาดเอียง')}}
+<label>ที่มาของข้อมูล <input name="geo_source" value="{{d.get('geo_source','')}}" placeholder="เช่น บันทึกสำรวจแปลง"></label>
+</section>

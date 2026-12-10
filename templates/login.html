@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}Planet Trees | เข้าสู่ระบบ{% endblock %}
+{% block content %}
+<section class="card auth-card"><p class="eyebrow">ACCOUNT</p><h1>เข้าสู่ระบบ</h1><p class="muted">เข้าสู่ระบบเพื่อเก็บโครงการและประวัติกิจกรรมของบัญชีคุณไว้ในเครื่องนี้</p>
+<form method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+<label class="field"><span>ชื่อผู้ใช้</span><input name="username" autocomplete="username" maxlength="30" required></label>
+<label class="field"><span>รหัสผ่าน</span><input name="password" type="password" autocomplete="current-password" required></label>
+<div class="actions"><button class="primary" type="submit">เข้าสู่ระบบ</button><a class="button secondary" href="{{url_for('register')}}">สมัครบัญชีใหม่</a></div>
+</form></section>
+{% endblock %}

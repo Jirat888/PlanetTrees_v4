@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Planet Trees | บัญชีผู้ใช้{% endblock %}
+{% block content %}
+<section class="hero compact"><div><p class="eyebrow">MY ACCOUNT</p><h1>{{user.display_name}}</h1><p>ชื่อผู้ใช้ {{user.username}} · สร้างบัญชีเมื่อ {{user.created_at}}</p></div><span class="pill">ข้อมูลเก็บในเครื่องนี้</span></section>
+<section class="card"><h2>Gmail / อีเมลแจ้งเตือน</h2><p class="muted">อีเมลนี้จะใช้เมื่อระบบส่งการแจ้งเตือนติดตามความคืบหน้าของต้นไม้</p>
+<form method="post" action="{{url_for('update_email')}}"><input type="hidden" name="csrf" value="{{csrf}}"><label class="field"><span>อีเมล</span><input name="email" type="email" value="{{user.email or ''}}" autocomplete="email" maxlength="254" required></label><div class="actions"><button class="primary" type="submit">บันทึกอีเมล</button></div></form>
+<form method="post" action="{{url_for('test_email')}}"><input type="hidden" name="csrf" value="{{csrf}}"><button class="secondary" type="submit">ส่งอีเมลทดสอบ</button></form>
+<small>ต้องตั้งค่า Gmail App Password ใน environment ของเครื่องก่อนใช้งานการส่งอีเมล</small></section>
+<section class="card"><div class="section-head"><h2>โครงการของฉัน</h2><span class="muted">{{projects|length}} โครงการ</span></div>
+{% for p in projects %}<div class="project-row"><div><b>{{p.data.get('name') or 'โครงการที่ยังไม่ตั้งชื่อ'}}</b><small>{{'สร้างแผนสำเร็จ' if p.completed else 'กำลังสร้าง · ขั้นที่ '~p.reached}}</small></div><a class="button secondary" href="{{url_for('dashboard',pid=p.id) if p.completed else url_for('wizard',pid=p.id,step=p.reached)}}">{{'เปิดโครงการ' if p.completed else 'ทำต่อ'}}</a></div>
+{% else %}<p class="empty">ยังไม่มีโครงการที่ผูกกับบัญชีนี้</p>{% endfor %}</section>
+<section class="card"><h2>กิจกรรมล่าสุด</h2><p class="muted">บันทึกการเข้าสู่ระบบ การสร้างโครงการ และการอัปเดตงานล่าสุด</p>
+{% set labels={'register':'สร้างบัญชี','login':'เข้าสู่ระบบ','logout':'ออกจากระบบ','email_updated':'บันทึกอีเมลแจ้งเตือน','email_test_sent':'ส่งอีเมลทดสอบ','tree_progress_email_sent':'ส่งอีเมลติดตาม 3 เดือน','email_notification_failed':'ส่งอีเมลติดตามไม่สำเร็จ','project_created':'สร้างโครงการ','project_completed':'สร้างแผนสำเร็จ','task_updated':'อัปเดต Checklist','tree_progress_added':'บันทึกข้อมูลต้นไม้'} %}
+{% for a in activity %}<div class="activity-row"><div><b>{{labels.get(a.action,a.action)}}</b>{% if a.details.project_name %}<small>โครงการ: {{a.details.project_name}}</small>{% elif a.details.task %}<small>งาน: {{a.details.task}} · {{a.details.status}}</small>{% endif %}</div><time>{{a.created_at}}</time></div>
+{% else %}<p class="empty">ยังไม่มีกิจกรรม</p>{% endfor %}</section>
+{% endblock %}

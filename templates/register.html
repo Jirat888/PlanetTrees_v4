@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Planet Trees | สมัครสมาชิก{% endblock %}
+{% block content %}
+<section class="card auth-card"><p class="eyebrow">CREATE ACCOUNT</p><h1>สร้างบัญชีสำหรับเก็บโครงการ</h1><p class="muted">ข้อมูลบัญชีและกิจกรรมจะถูกเก็บในฐานข้อมูล SQLite ของเครื่องนี้</p>
+<form method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+<label class="field"><span>ชื่อผู้ใช้</span><input name="username" autocomplete="username" minlength="3" maxlength="30" pattern="[A-Za-z0-9_]+" required><small>3–30 ตัวอักษร ใช้ตัวอักษร ตัวเลข หรือ _</small></label>
+<label class="field"><span>ชื่อที่ใช้แสดง</span><input name="display_name" autocomplete="name" maxlength="80" required></label>
+<label class="field"><span>Gmail / อีเมลสำหรับแจ้งเตือน</span><input name="email" type="email" autocomplete="email" maxlength="254" required><small>ใช้สำหรับส่งข้อความติดตามความคืบหน้าของต้นไม้ในอนาคต</small></label>
+<label class="field"><span>รหัสผ่าน</span><input name="password" type="password" autocomplete="new-password" minlength="8" required><small>อย่างน้อย 8 ตัวอักษร รหัสผ่านถูกเข้ารหัสก่อนเก็บ</small></label>
+<div class="actions"><button class="primary" type="submit">สร้างบัญชี</button><a class="button secondary" href="{{url_for('login')}}">มีบัญชีแล้ว? เข้าสู่ระบบ</a></div>
+</form></section>
+{% endblock %}
