@@ -29,5 +29,11 @@ services:
         sync: false
       - key: RESEND_FROM
         value: Planet Trees <onboarding@resend.dev>
+      - key: SENDGRID_API_KEY
+        sync: false
+      - key: SENDGRID_FROM
+        value: zen77.jirat@gmail.com
+      - key: SENDGRID_FROM_NAME
+        value: Planet Trees
       - key: SITE_URL
         value: https://planet-trees-v4.onrender.com

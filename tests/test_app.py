@@ -233,6 +233,16 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(request.get_header("User-agent"),"PlanetTrees/1.0")
             payload=__import__("json").loads(request.data)
             self.assertEqual(payload["to"],["user@gmail.com"])
+    def test_sendgrid_sender(self):
+        config={"SENDGRID_API_KEY":"SG_test","SENDGRID_FROM":"zen77.jirat@gmail.com"}
+        with patch("app.urllib.request.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.status=202
+            send_gmail("user@gmail.com","Test","Hello",config)
+            request=urlopen.call_args.args[0]
+            self.assertEqual(request.full_url,"https://api.sendgrid.com/v3/mail/send")
+            self.assertEqual(request.get_header("Authorization"),"Bearer SG_test")
+            payload=__import__("json").loads(request.data)
+            self.assertEqual(payload["personalizations"][0]["to"][0]["email"],"user@gmail.com")
     def test_email_links_use_configured_site_url(self):
         app=create_app({"TESTING":True,"DATABASE":str(Path(self.tmp.name)/"site-url.sqlite"),
                         "UPLOAD_FOLDER":str(Path(self.tmp.name)/"site-url-uploads"),

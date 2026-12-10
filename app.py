@@ -80,6 +80,33 @@ def project_age(completed_at, today=None):
                 "remaining_days":0,"remaining_label":"ยังไม่มีวันที่เสร็จ"}
 
 def send_gmail(to_address,subject,body,config):
+    sendgrid_api_key=config.get("SENDGRID_API_KEY","").strip()
+    if sendgrid_api_key:
+        payload=json.dumps({
+            "personalizations":[{"to":[{"email":to_address}]}],
+            "from":{"email":config.get("SENDGRID_FROM","zen77.jirat@gmail.com"),
+                    "name":config.get("SENDGRID_FROM_NAME","Planet Trees")},
+            "subject":subject,
+            "content":[{"type":"text/plain","value":body}],
+        }).encode("utf-8")
+        request=urllib.request.Request(
+            "https://api.sendgrid.com/v3/mail/send",
+            data=payload,
+            headers={"Authorization":f"Bearer {sendgrid_api_key}",
+                     "Content-Type":"application/json",
+                     "User-Agent":"PlanetTrees/1.0"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request,timeout=15) as response:
+                if response.status not in (200,202):
+                    raise RuntimeError(f"SendGrid API returned HTTP {response.status}")
+        except urllib.error.HTTPError as exc:
+            error=exc.read().decode("utf-8","replace")
+            raise RuntimeError(f"SendGrid API returned HTTP {exc.code}: {error}") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"ไม่สามารถเชื่อมต่อ SendGrid API: {exc}") from exc
+        return
     resend_api_key=config.get("RESEND_API_KEY","").strip()
     if resend_api_key:
         payload=json.dumps({
@@ -142,6 +169,9 @@ def create_app(config=None):
                       MAX_CONTENT_LENGTH=30*1024*1024, SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
                       GMAIL_ADDRESS=os.environ.get("GMAIL_ADDRESS",""),
                       GMAIL_APP_PASSWORD=os.environ.get("GMAIL_APP_PASSWORD",""),
+                      SENDGRID_API_KEY=os.environ.get("SENDGRID_API_KEY",""),
+                      SENDGRID_FROM=os.environ.get("SENDGRID_FROM","zen77.jirat@gmail.com"),
+                      SENDGRID_FROM_NAME=os.environ.get("SENDGRID_FROM_NAME","Planet Trees"),
                       RESEND_API_KEY=os.environ.get("RESEND_API_KEY",""),
                       RESEND_FROM=os.environ.get("RESEND_FROM","Planet Trees <onboarding@resend.dev>"),
                       ADMIN_USERNAME=os.environ.get("ADMIN_USERNAME","").strip().lower(),
