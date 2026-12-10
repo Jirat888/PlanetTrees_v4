@@ -50,6 +50,20 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(res.status_code,302)
         self.assertTrue(res.location.endswith("/login"))
         self.assertIn("กรุณาสมัครสมาชิก",self.client.get(res.location).get_data(as_text=True))
+    def test_projects_are_private_to_each_account(self):
+        pid=self.make()
+        project_name="สวนป่าตัวอย่าง (ข้อมูลสมมติ)"
+        self.assertIn(project_name,self.client.get("/").get_data(as_text=True))
+        other=self.app.test_client()
+        other.get("/")
+        with other.session_transaction() as s:csrf=s["csrf"]
+        res=other.post("/register",data={"csrf":csrf,"username":"bob","display_name":"Bob","email":"bob@example.com","password":"secret123"})
+        self.assertEqual(res.status_code,302)
+        self.assertNotIn(project_name,other.get("/").get_data(as_text=True))
+        self.assertEqual(other.get(f"/project/{pid}").status_code,403)
+        owner_response=self.client.get(f"/project/{pid}")
+        self.assertEqual(owner_response.status_code,302)
+        self.assertTrue(owner_response.location.endswith("/step/1"))
     def test_gate_and_revise(self):
         pid=self.make(False)
         self.assertEqual(self.client.get(f"/project/{pid}/checklist").status_code,302)

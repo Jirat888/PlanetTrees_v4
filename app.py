@@ -213,11 +213,14 @@ def create_app(config=None):
         threading.Thread(target=notification_worker,name="planet-trees-notifications",daemon=True).start()
     app.extensions["process_due_notifications"]=process_due_notifications
     def load(pid):
+        uid=session.get("user_id")
+        if not uid:
+            abort(403)
         with closing(conn()) as db:
             row=db.execute("SELECT * FROM projects WHERE id=?",(pid,)).fetchone()
         if row is None: abort(404)
         owner=row["owner_id"]
-        if owner is not None and owner!=session.get("user_id"): abort(403)
+        if owner!=uid: abort(403)
         return dict(row)|{"data":json.loads(row["data"]),"updates":json.loads(row["updates"])}
     def insert(d,owner_id=None):
         with closing(conn()) as db:
@@ -243,9 +246,9 @@ def create_app(config=None):
         with closing(conn()) as db:
             uid=session.get("user_id")
             if uid:
-                rows=db.execute("SELECT * FROM projects WHERE owner_id=? OR owner_id IS NULL ORDER BY id DESC",(uid,)).fetchall()
+                rows=db.execute("SELECT * FROM projects WHERE owner_id=? ORDER BY id DESC",(uid,)).fetchall()
             else:
-                rows=db.execute("SELECT * FROM projects ORDER BY id DESC").fetchall()
+                rows=[]
         items=[dict(r)|{"data":json.loads(r["data"])} for r in rows]
         return render_template("home.html",projects=items)
     @app.route("/register",methods=["GET","POST"])
