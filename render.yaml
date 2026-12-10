@@ -1,3 +1,10 @@
+databases:
+  - name: planet-trees-db
+    plan: free
+    databaseName: planet_trees_db
+    user: planet_trees_db_user
+    region: singapore
+
 services:
   - type: web
     name: planet-trees
@@ -10,3 +17,9 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.0
+      - key: DATABASE_URL
+        fromDatabase:
+          name: planet-trees-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
