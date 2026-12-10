@@ -210,6 +210,16 @@ class FlowTest(unittest.TestCase):
             message=server.send_message.call_args.args[0]
             self.assertEqual(message["To"],"user@gmail.com")
             self.assertEqual(message["Subject"],"Test")
+    def test_resend_sender(self):
+        config={"RESEND_API_KEY":"re_test","RESEND_FROM":"Planet Trees <onboarding@resend.dev>"}
+        with patch("app.urllib.request.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.status=200
+            send_gmail("user@gmail.com","Test","Hello",config)
+            request=urlopen.call_args.args[0]
+            self.assertEqual(request.full_url,"https://api.resend.com/emails")
+            self.assertEqual(request.get_header("Authorization"),"Bearer re_test")
+            payload=__import__("json").loads(request.data)
+            self.assertEqual(payload["to"],["user@gmail.com"])
     def test_gmail_falls_back_to_ssl_port_465(self):
         config={"GMAIL_ADDRESS":"sender@gmail.com","GMAIL_APP_PASSWORD":"app-password",
                 "MAIL_SERVER":"smtp.gmail.com","MAIL_PORT":587,"MAIL_USE_TLS":True}

@@ -3,6 +3,7 @@ from pathlib import Path
 from datetime import date, datetime, timedelta
 from contextlib import closing
 import json, os, re, smtplib, sqlite3, secrets, threading, webbrowser
+import urllib.error, urllib.request
 from calendar import monthrange
 from email.message import EmailMessage
 from uuid import uuid4
@@ -79,6 +80,31 @@ def project_age(completed_at, today=None):
                 "remaining_days":0,"remaining_label":"ยังไม่มีวันที่เสร็จ"}
 
 def send_gmail(to_address,subject,body,config):
+    resend_api_key=config.get("RESEND_API_KEY","").strip()
+    if resend_api_key:
+        payload=json.dumps({
+            "from":config.get("RESEND_FROM","Planet Trees <onboarding@resend.dev>"),
+            "to":[to_address],
+            "subject":subject,
+            "text":body,
+        }).encode("utf-8")
+        request=urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=payload,
+            headers={"Authorization":f"Bearer {resend_api_key}",
+                     "Content-Type":"application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request,timeout=15) as response:
+                if response.status not in (200,201):
+                    raise RuntimeError(f"Resend API returned HTTP {response.status}")
+        except urllib.error.HTTPError as exc:
+            error=exc.read().decode("utf-8","replace")
+            raise RuntimeError(f"Resend API returned HTTP {exc.code}: {error}") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"ไม่สามารถเชื่อมต่อ Resend API: {exc}") from exc
+        return
     sender=config.get("GMAIL_ADDRESS","").strip()
     password=config.get("GMAIL_APP_PASSWORD","").strip()
     if not sender or not password:
@@ -115,6 +141,8 @@ def create_app(config=None):
                       MAX_CONTENT_LENGTH=30*1024*1024, SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
                       GMAIL_ADDRESS=os.environ.get("GMAIL_ADDRESS",""),
                       GMAIL_APP_PASSWORD=os.environ.get("GMAIL_APP_PASSWORD",""),
+                      RESEND_API_KEY=os.environ.get("RESEND_API_KEY",""),
+                      RESEND_FROM=os.environ.get("RESEND_FROM","Planet Trees <onboarding@resend.dev>"),
                       ADMIN_USERNAME=os.environ.get("ADMIN_USERNAME","").strip().lower(),
                       MAIL_SERVER=os.environ.get("MAIL_SERVER","smtp.gmail.com"),
                       MAIL_PORT=int(os.environ.get("MAIL_PORT","587")),
