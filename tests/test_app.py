@@ -50,6 +50,11 @@ class FlowTest(unittest.TestCase):
         html=self.client.get(f"/project/{pid}").get_data(as_text=True)
         self.assertIn("ใบขอยื่นเปิดโครงการ T-VER",html)
         self.assertIn("https://tver.tgo.or.th/database/public-form/standard-form?lang=th",html)
+    def test_simulation_has_data_verification_note(self):
+        pid=self.complete()
+        html=self.client.get(f"/project/{pid}/simulation").get_data(as_text=True)
+        self.assertIn("ก่อนนำผลการ Simulation ไปใช้หรือใส่ในเอกสาร",html)
+        self.assertIn("เปรียบเทียบกับข้อมูลจากแหล่งอื่น",html)
     def test_project_creation_requires_account(self):
         res=self.post("/new",{})
         self.assertEqual(res.status_code,302)
