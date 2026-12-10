@@ -4,7 +4,7 @@ from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
-from app import create_app, FIELDS, send_gmail
+from app import create_app, FIELDS, send_gmail, project_age
 from logic import demo, validate, metrics, growth, checklist, visible_checklist, TREES, SPECIES_DATABASE
 from learning import QUIZ, score, EXAMPLES, DOCUMENTS
 class FlowTest(unittest.TestCase):
@@ -55,9 +55,18 @@ class FlowTest(unittest.TestCase):
         admin.get("/")
         with admin.session_transaction() as s:csrf=s["csrf"]
         admin.post("/register",data={"csrf":csrf,"username":"admin","display_name":"Admin","email":"admin@example.com","password":"secret123"})
+        with admin.session_transaction() as s:csrf=s["csrf"]
+        created=admin.post("/new",data={"csrf":csrf,"demo":"yes"})
+        pid=int(created.location.split("/")[2])
+        d=demo()
+        for step in range(1,7):
+            admin.post(f"/project/{pid}/step/{step}",
+                       data={"csrf":csrf,**{k:d.get(k,"") for k in FIELDS[step].split()}})
         response=admin.get("/admin/accounts")
         self.assertEqual(response.status_code,200)
         self.assertIn("admin",response.get_data(as_text=True))
+        self.assertIn("อายุโครงการล่าสุด",response.get_data(as_text=True))
+        self.assertIn("0 วัน",response.get_data(as_text=True))
         self.assertNotIn("password_hash",response.get_data(as_text=True))
         other=self.app.test_client()
         other.get("/")
@@ -115,6 +124,10 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(res.status_code,302)
         update=self.client.get(f"/project/{pid}/export").json["updates"]["progress1"]
         self.assertEqual(update["alive_count"],"800")
+    def test_project_age_is_calendar_accurate(self):
+        age=project_age("2025-12-31T12:00:00",date(2026,3,1))
+        self.assertEqual((age["years"],age["months"],age["days"],age["total_days"]), (0,2,1,60))
+        self.assertEqual(project_age("2025-12-31T12:00:00",date(2026,12,31))["label"],"1 ปี")
     def test_projects_are_private_to_each_account(self):
         pid=self.make()
         project_name="สวนป่าตัวอย่าง (ข้อมูลสมมติ)"

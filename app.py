@@ -3,6 +3,7 @@ from pathlib import Path
 from datetime import date, datetime, timedelta
 from contextlib import closing
 import json, os, re, smtplib, sqlite3, secrets, threading, webbrowser
+from calendar import monthrange
 from email.message import EmailMessage
 from uuid import uuid4
 from flask import Flask, render_template, request, redirect, url_for, abort, jsonify, flash, session
@@ -24,6 +25,29 @@ FIELDS={
  5: "plant_type tree source count_mode count spacing row_spacing usable recommend pattern care chemical_plan equipment height0 height_rate dbh0 dbh_rate survival growth_mode growth_source wood_density density_source baseline_co2e_t leakage_pct uncertainty_pct project_emissions_t",
  6: "seed_cost prep_cost care_cost budget fund_ready fund_plan fund_details staff_ready staff_plan team start_date"
 }
+
+def project_age(completed_at, today=None):
+    try:
+        start=date.fromisoformat(completed_at[:10])
+        end=today or date.today()
+        if start>end: return {"days":0,"months":0,"years":0,"total_days":0,"label":"0 วัน"}
+        years=end.year-start.year
+        months=end.month-start.month
+        days=end.day-start.day
+        if days<0:
+            months-=1
+            days+=monthrange(start.year,start.month)[1]
+        if months<0:
+            years-=1
+            months+=12
+        total=(end-start).days
+        parts=[]
+        if years: parts.append(f"{years} ปี")
+        if months: parts.append(f"{months} เดือน")
+        if days or not parts: parts.append(f"{days} วัน")
+        return {"days":days,"months":months,"years":years,"total_days":total,"label":" ".join(parts)}
+    except (TypeError,ValueError):
+        return {"days":0,"months":0,"years":0,"total_days":0,"label":"ยังไม่มีวันที่เสร็จ"}
 
 def send_gmail(to_address,subject,body,config):
     sender=config.get("GMAIL_ADDRESS","").strip()
@@ -314,7 +338,8 @@ def create_app(config=None):
         with closing(conn()) as db:
             projects=db.execute("SELECT * FROM projects WHERE owner_id=? ORDER BY id DESC",(uid,)).fetchall()
             activity=db.execute("SELECT * FROM account_activity WHERE user_id=? ORDER BY id DESC LIMIT 50",(uid,)).fetchall()
-        project_items=[dict(p)|{"data":json.loads(p["data"])} for p in projects]
+        project_items=[dict(p)|{"data":json.loads(p["data"]),
+                                "age":project_age(p["completed_at"])} for p in projects]
         activity_items=[dict(a)|{"details":json.loads(a["details"])} for a in activity]
         return render_template("account.html",user=user,projects=project_items,activity=activity_items)
     @app.get("/admin/accounts")
@@ -327,7 +352,7 @@ def create_app(config=None):
         with closing(conn()) as db:
             users=db.execute(
                 "SELECT u.id,u.username,u.display_name,u.email,u.created_at,"
-                "COUNT(p.id) AS project_count FROM users u "
+                "COUNT(p.id) AS project_count,MAX(p.completed_at) AS latest_completed_at FROM users u "
                 "LEFT JOIN projects p ON p.owner_id=u.id "
                 "GROUP BY u.id,u.username,u.display_name,u.email,u.created_at "
                 "ORDER BY u.created_at DESC"
@@ -343,7 +368,9 @@ def create_app(config=None):
                 "GROUP BY action"
             ).fetchall()
         stats.update({row["action"]:row["count"] for row in email_stats})
-        return render_template("admin_accounts.html",users=[dict(row) for row in users],
+        user_items=[dict(row)|{"project_age":project_age(row["latest_completed_at"])}
+                    for row in users]
+        return render_template("admin_accounts.html",users=user_items,
                                stats=stats)
     @app.post("/admin/accounts/send-reminder")
     def admin_send_reminder():
@@ -483,7 +510,8 @@ def create_app(config=None):
         d=p["data"]; tasks=visible_checklist(d,progress_base=p["completed_at"])
         done=sum(p["updates"].get(t["id"],{}).get("status")=="done" for t in tasks)
         due=sum(t["due"]<=date.today().isoformat() and p["updates"].get(t["id"],{}).get("status")!="done" for t in tasks)
-        return render_template("dashboard.html",p=p,d=d,pid=pid,m=metrics(d),done=done,total=len(tasks),due=due)
+        return render_template("dashboard.html",p=p,d=d,pid=pid,m=metrics(d),done=done,total=len(tasks),due=due,
+                               project_age=project_age(p["completed_at"]))
     @app.route("/project/<int:pid>/tree-progress",methods=["GET","POST"])
     def tree_progress(pid):
         p=ready(pid)
