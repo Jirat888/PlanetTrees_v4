@@ -30,7 +30,10 @@ def project_age(completed_at, today=None):
     try:
         start=date.fromisoformat(completed_at[:10])
         end=today or date.today()
-        if start>end: return {"days":0,"months":0,"years":0,"total_days":0,"label":"0 วัน"}
+        empty={"days":0,"months":0,"years":0,"total_days":0,"label":"0 วัน",
+               "timeline_year":0,"timeline_month":0,"timeline_label":"ยังไม่เริ่ม",
+               "remaining_days":0,"remaining_label":"ยังไม่มีวันที่เสร็จ"}
+        if start>end: return empty
         years=end.year-start.year
         months=end.month-start.month
         days=end.day-start.day
@@ -42,14 +45,38 @@ def project_age(completed_at, today=None):
             months+=12
         total=(end-start).days
         if total==0:
-            return {"days":0,"months":0,"years":0,"total_days":0,"label":"วันนี้"}
+            timeline={"timeline_year":1,"timeline_month":1,"timeline_label":"ปีที่ 1 · เดือนที่ 1"}
+            target_year=start.year+5
+            target=start.replace(year=target_year,day=min(start.day,monthrange(target_year,start.month)[1]))
+            remaining=(target-end).days
+            return {"days":0,"months":0,"years":0,"total_days":0,"label":"วันนี้",
+                    **timeline,"remaining_days":remaining,"remaining_label":f"เหลืออีก {remaining:,} วัน"}
         parts=[]
         if years: parts.append(f"{years} ปี")
         if months: parts.append(f"{months} เดือน")
         if days or not parts: parts.append(f"{days} วัน")
-        return {"days":days,"months":months,"years":years,"total_days":total,"label":" ".join(parts)}
+        target_year=start.year+5
+        target=start.replace(year=target_year,day=min(start.day,monthrange(target_year,start.month)[1]))
+        if end>=target:
+            timeline={"timeline_year":5,"timeline_month":12,"timeline_label":"ครบ 5 ปี"}
+            remaining=0
+            remaining_label="ครบ 5 ปีแล้ว"
+        else:
+            elapsed_months=(end.year-start.year)*12+end.month-start.month
+            if end.day<start.day: elapsed_months-=1
+            elapsed_months=max(0,elapsed_months)
+            timeline_year=elapsed_months//12+1
+            timeline_month=elapsed_months%12+1
+            timeline={"timeline_year":timeline_year,"timeline_month":timeline_month,
+                      "timeline_label":f"ปีที่ {timeline_year} · เดือนที่ {timeline_month}"}
+            remaining=(target-end).days
+            remaining_label=f"เหลืออีก {remaining:,} วัน"
+        return {"days":days,"months":months,"years":years,"total_days":total,"label":" ".join(parts),
+                **timeline,"remaining_days":remaining,"remaining_label":remaining_label}
     except (TypeError,ValueError):
-        return {"days":0,"months":0,"years":0,"total_days":0,"label":"ยังไม่มีวันที่เสร็จ"}
+        return {"days":0,"months":0,"years":0,"total_days":0,"label":"ยังไม่มีวันที่เสร็จ",
+                "timeline_year":0,"timeline_month":0,"timeline_label":"ยังไม่เริ่ม",
+                "remaining_days":0,"remaining_label":"ยังไม่มีวันที่เสร็จ"}
 
 def send_gmail(to_address,subject,body,config):
     sender=config.get("GMAIL_ADDRESS","").strip()

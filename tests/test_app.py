@@ -129,6 +129,9 @@ class FlowTest(unittest.TestCase):
         self.assertEqual((age["years"],age["months"],age["days"],age["total_days"]), (0,2,1,60))
         self.assertEqual(project_age("2025-12-31T12:00:00",date(2026,12,31))["label"],"1 ปี")
         self.assertEqual(project_age("2026-12-10T12:00:00",date(2026,12,10))["label"],"วันนี้")
+        self.assertEqual(project_age("2026-12-10T12:00:00",date(2026,12,10))["timeline_label"],"ปีที่ 1 · เดือนที่ 1")
+        self.assertEqual(project_age("2026-12-10T12:00:00",date(2027,1,10))["timeline_label"],"ปีที่ 1 · เดือนที่ 2")
+        self.assertEqual(project_age("2026-12-10T12:00:00",date(2031,12,10))["timeline_label"],"ครบ 5 ปี")
     def test_projects_are_private_to_each_account(self):
         pid=self.make()
         project_name="สวนป่าตัวอย่าง (ข้อมูลสมมติ)"
