@@ -64,6 +64,25 @@ class FlowTest(unittest.TestCase):
         with other.session_transaction() as s:csrf=s["csrf"]
         other.post("/register",data={"csrf":csrf,"username":"member","display_name":"Member","email":"member@example.com","password":"secret123"})
         self.assertEqual(other.get("/admin/accounts").status_code,403)
+    def test_admin_sends_selected_reminder(self):
+        admin=self.app.test_client()
+        admin.get("/")
+        with admin.session_transaction() as s:csrf=s["csrf"]
+        admin.post("/register",data={"csrf":csrf,"username":"admin","display_name":"Admin","email":"admin@example.com","password":"secret123"})
+        member=self.app.test_client()
+        member.get("/")
+        with member.session_transaction() as s:csrf=s["csrf"]
+        member.post("/register",data={"csrf":csrf,"username":"member","display_name":"Member","email":"member@example.com","password":"secret123"})
+        with closing(sqlite3.connect(Path(self.tmp.name)/"test.sqlite")) as db:
+            member_id=db.execute("SELECT id FROM users WHERE username='member'").fetchone()[0]
+        with admin.session_transaction() as s:csrf=s["csrf"]
+        with patch("app.send_gmail") as send:
+            response=admin.post("/admin/accounts/send-reminder",data={"csrf":csrf,"recipient_ids":str(member_id)})
+            self.assertEqual(response.status_code,302)
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[0],"member@example.com")
+        html=admin.get("/admin/accounts").get_data(as_text=True)
+        self.assertIn("ส่งแจ้งเตือนสำเร็จ / ล้มเหลว",html)
     def test_projects_are_private_to_each_account(self):
         pid=self.make()
         project_name="สวนป่าตัวอย่าง (ข้อมูลสมมติ)"
