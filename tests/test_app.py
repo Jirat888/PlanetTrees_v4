@@ -66,7 +66,7 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(response.status_code,200)
         self.assertIn("admin",response.get_data(as_text=True))
         self.assertIn("อายุโครงการล่าสุด",response.get_data(as_text=True))
-        self.assertIn("0 วัน",response.get_data(as_text=True))
+        self.assertIn("วันนี้",response.get_data(as_text=True))
         self.assertNotIn("password_hash",response.get_data(as_text=True))
         other=self.app.test_client()
         other.get("/")
@@ -128,6 +128,7 @@ class FlowTest(unittest.TestCase):
         age=project_age("2025-12-31T12:00:00",date(2026,3,1))
         self.assertEqual((age["years"],age["months"],age["days"],age["total_days"]), (0,2,1,60))
         self.assertEqual(project_age("2025-12-31T12:00:00",date(2026,12,31))["label"],"1 ปี")
+        self.assertEqual(project_age("2026-12-10T12:00:00",date(2026,12,10))["label"],"วันนี้")
     def test_projects_are_private_to_each_account(self):
         pid=self.make()
         project_name="สวนป่าตัวอย่าง (ข้อมูลสมมติ)"

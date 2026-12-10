@@ -41,6 +41,8 @@ def project_age(completed_at, today=None):
             years-=1
             months+=12
         total=(end-start).days
+        if total==0:
+            return {"days":0,"months":0,"years":0,"total_days":0,"label":"วันนี้"}
         parts=[]
         if years: parts.append(f"{years} ปี")
         if months: parts.append(f"{months} เดือน")
