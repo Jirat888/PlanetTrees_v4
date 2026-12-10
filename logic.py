@@ -117,7 +117,7 @@ def validate(step, d):
 def growth(d, year):
     return frame(d, year, metrics(d)["count"], num)
 
-def checklist(d):
+def checklist(d, progress_base=None):
     """Example schedule calculated from project's start date, risk and care details."""
     start=date.fromisoformat(d["start_date"])
     tasks=[]
@@ -127,7 +127,12 @@ def checklist(d):
     add("plant","เตรียมพื้นที่และบันทึกการปลูก",0,f"{d.get('tree')} • {metrics(d)['count']:,} ต้น • ระยะ {d.get('spacing')} ม.")
     add("care7","ติดตามสภาพกล้าไม้",7,d.get("care") or "ตรวจความชื้นและสภาพต้นไม้")
     add("survive30","สำรวจอัตราการรอด",30,"บันทึกจำนวนต้นรอดและต้นเสียหาย")
-    add("care90","ทบทวนการดูแลและความเสี่ยง",90,f"แนวทาง: {d.get('care','-')} • ความเสี่ยง: {d.get('risk') or 'ไม่ระบุ'}")
+    progress_start=(date.fromisoformat(progress_base[:10]) if isinstance(progress_base,str)
+                    else progress_base) if progress_base else start
+    for period in range(1,21):
+        add(f"progress{period}", f"อัปเดตข้อมูลต้นไม้ รอบที่ {period} (ทุก 3 เดือน)",
+            (progress_start+timedelta(days=90*period)-start).days,
+            "กรอกความสูง เส้นผ่านศูนย์กลาง จำนวนต้นรอด สถานะต้นไม้ และผลที่พบในรอบนี้")
     if d.get("risk","").strip() and d.get("risk") not in ("ไม่มี","-","ไม่ทราบ"):
         add("risk","ตรวจความเสี่ยงเฉพาะพื้นที่",14,d["risk"])
     if d.get("chemical_use")=="yes":
@@ -145,6 +150,11 @@ def checklist(d):
         add(f"review{y}", f"ทบทวนแผนปีที่ {y}", (months_after(12*y)-start).days, "ระบุงานตามแผน งานล่าช้า และแผนแก้ไขสำหรับรอบต่อไป")
         add(f"measure{y}", f"ปีที่ {y}: สำรวจขนาดและจำนวนต้นไม้",365*y,"บันทึกความสูง เส้นผ่านศูนย์กลาง และจำนวนต้นรอดจริง")
     return sorted(tasks,key=lambda t:t["due"])
+
+def visible_checklist(d, today=None, progress_base=None):
+    """Release checklist tasks only when their due date has arrived."""
+    cutoff=(today or date.today()).isoformat()
+    return [task for task in checklist(d,progress_base) if task["due"]<=cutoff]
 
 def demo():
     d={"name":"สวนป่าตัวอย่าง (ข้อมูลสมมติ)","role":"owner","studied":"yes","land":"clear","rai":"10","location":"นครราชสีมา (สมมติ)","deed":"โฉนดที่ดิน","history":"พื้นที่รกร้าง","history_known":"yes","history_evidence":"yes","docs_ready":"yes","soil":"ดินร่วน","drain":"ดี","risk":"ภัยแล้ง","chemical_use":"no","plant_type":"economic","tree":"ไม้สัก","count_mode":"estimate","spacing":"4","row_spacing":"4","growth_mode":"research","usable":"85","recommend":"yes","pattern":"แถวตรง","care":"ตรวจความชื้น รดน้ำตามสภาพพื้นที่ และสำรวจการรอด","height0":"0.5","height_rate":"1.2","dbh0":"0.5","dbh_rate":"1.5","survival":"90","baseline_co2e_t":"0","leakage_pct":"0","uncertainty_pct":"0","project_emissions_t":"0","seed_cost":"35","prep_cost":"18000","care_cost":"25000","budget":"500000","fund_ready":"yes","staff_ready":"yes","start_date":date.today().isoformat(),"files":{k:{"name":f"DEMO-{k}.pdf","demo":True} for k in ("aerial","deed","history")}}

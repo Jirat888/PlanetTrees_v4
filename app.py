@@ -8,7 +8,7 @@ from uuid import uuid4
 from flask import Flask, render_template, request, redirect, url_for, abort, jsonify, flash, session
 from werkzeug.utils import secure_filename
 from werkzeug.security import check_password_hash, generate_password_hash
-from logic import (STEPS,TREES,SPECIES_DATABASE_FOR_UI,STAFF,validate,metrics,growth,checklist,demo,species_info)
+from logic import (STEPS,TREES,SPECIES_DATABASE_FOR_UI,STAFF,validate,metrics,growth,checklist,visible_checklist,demo,species_info)
 
 from simulation_model import (MODELS, model_info, CHAVE_URL, IPCC_URL,
                               TVER_GUIDELINE_URL, TVER_ISSUANCE_URL)
@@ -480,7 +480,7 @@ def create_app(config=None):
     def dashboard(pid):
         p=ready(pid)
         if not p: flash("ต้องทำโหมดสร้างโครงการให้เสร็จก่อน");return redirect(url_for("wizard",pid=pid,step=load(pid)["reached"]))
-        d=p["data"]; tasks=checklist(d)
+        d=p["data"]; tasks=visible_checklist(d,progress_base=p["completed_at"])
         done=sum(p["updates"].get(t["id"],{}).get("status")=="done" for t in tasks)
         due=sum(t["due"]<=date.today().isoformat() and p["updates"].get(t["id"],{}).get("status")!="done" for t in tasks)
         return render_template("dashboard.html",p=p,d=d,pid=pid,m=metrics(d),done=done,total=len(tasks),due=due)
@@ -547,7 +547,7 @@ def create_app(config=None):
     def tasks(pid):
         p=ready(pid)
         if not p: flash("กรุณาทำโหมดสร้างโครงการให้ครบก่อนใช้งาน Checklist");return redirect(url_for("wizard",pid=pid,step=load(pid)["reached"]))
-        ts=checklist(p["data"])
+        ts=visible_checklist(p["data"],progress_base=p["completed_at"])
         due=[t for t in ts if t["due"]<=date.today().isoformat() and p["updates"].get(t["id"],{}).get("status")!="done"]
         return render_template("checklist.html",pid=pid,d=p["data"],tasks=ts,updates=p["updates"],due=due)
     @app.post("/project/<int:pid>/task/<key>")
@@ -558,7 +558,7 @@ def create_app(config=None):
         status=request.form.get("status")
         if status not in ("pending","done","issue"): abort(400)
         updates=p["updates"]; updates[key]={"status":status,"note":request.form.get("note","")[:2000],"updated":date.today().isoformat()}
-        if key.startswith("week"):
+        if key.startswith("week") or key.startswith("progress"):
             import math
             for field in ("height_m","diameter_cm"):
                 raw=request.form.get(field,"").strip()
@@ -569,6 +569,17 @@ def create_app(config=None):
                     flash("กรอกความสูงและเส้นผ่านศูนย์กลางเป็นจำนวนตั้งแต่ศูนย์ก่อนบันทึกว่าเสร็จแล้ว")
                     return redirect(url_for("tasks",pid=pid))
                 updates[key][field]=raw[:64]
+            if key.startswith("progress"):
+                alive=request.form.get("alive_count","").strip()
+                try:
+                    if alive:
+                        count=int(alive)
+                        if count<0 or count>metrics(p["data"])["count"]: raise ValueError
+                    if not alive and status=="done": raise ValueError
+                except ValueError:
+                    flash("กรอกจำนวนต้นรอดเป็นจำนวนเต็มที่ไม่เกินจำนวนต้นตามแผนก่อนบันทึกว่าเสร็จแล้ว")
+                    return redirect(url_for("tasks",pid=pid))
+                updates[key]["alive_count"]=alive
         with closing(conn()) as db:
             db.execute("UPDATE projects SET updates=? WHERE id=?",(json.dumps(updates,ensure_ascii=False),pid));db.commit()
         record_activity(session.get("user_id"),"task_updated",{"project_id":pid,"task":key,"status":status})

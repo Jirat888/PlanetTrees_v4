@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from app import create_app, FIELDS, send_gmail
-from logic import demo, validate, metrics, growth, checklist, TREES, SPECIES_DATABASE
+from logic import demo, validate, metrics, growth, checklist, visible_checklist, TREES, SPECIES_DATABASE
 from learning import QUIZ, score, EXAMPLES, DOCUMENTS
 class FlowTest(unittest.TestCase):
     def setUp(self):
@@ -95,6 +95,26 @@ class FlowTest(unittest.TestCase):
             html=self.client.get(f"/project/{pid}/step/{step}").get_data(as_text=True)
             self.assertIn("วิธีคำนวณ · สมการ · แหล่งข้อมูล",html)
             self.assertIn("calculation-guide",html)
+    def test_checklist_releases_three_month_tasks_progressively(self):
+        d=demo()
+        start=date.fromisoformat(d["start_date"])
+        before=visible_checklist(d,start+timedelta(days=89))
+        after=visible_checklist(d,start+timedelta(days=90))
+        self.assertFalse(any(t["id"]=="progress1" for t in before))
+        self.assertTrue(any(t["id"]=="progress1" for t in after))
+        self.assertFalse(any(t["id"]=="progress2" for t in after))
+        self.assertEqual(len([t for t in checklist(d) if t["id"].startswith("progress")]),20)
+        completion=start+timedelta(days=30)
+        self.assertFalse(any(t["id"]=="progress1" for t in visible_checklist(d,completion+timedelta(days=89),completion)))
+        self.assertTrue(any(t["id"]=="progress1" for t in visible_checklist(d,completion+timedelta(days=90),completion)))
+    def test_progress_task_updates_alive_count(self):
+        pid=self.complete()
+        with self.client.session_transaction() as s:self.csrf=s["csrf"]
+        res=self.post(f"/project/{pid}/task/progress1",
+                      {"status":"done","height_m":"1.5","diameter_cm":"2.4","alive_count":"800","note":"ตรวจรอบ 3 เดือน"})
+        self.assertEqual(res.status_code,302)
+        update=self.client.get(f"/project/{pid}/export").json["updates"]["progress1"]
+        self.assertEqual(update["alive_count"],"800")
     def test_projects_are_private_to_each_account(self):
         pid=self.make()
         project_name="สวนป่าตัวอย่าง (ข้อมูลสมมติ)"
