@@ -511,6 +511,41 @@ def create_app(config=None):
                          name="admin-reminders",daemon=True).start()
         flash(f"กำลังส่งอีเมลแจ้งเตือนถึง {len(selected)} account · ผลส่งจะอัปเดตในสถิติ")
         return redirect(url_for("admin_accounts"))
+    @app.post("/admin/accounts/delete")
+    def admin_delete_account():
+        user=current_user()
+        if not user:
+            flash("กรุณาเข้าสู่ระบบก่อนลบ Account");return redirect(url_for("login"))
+        if not app.config["ADMIN_USERNAME"] or user["username"].lower()!=app.config["ADMIN_USERNAME"]:
+            abort(403)
+        try:
+            target_id=int(request.form.get("user_id",""))
+        except ValueError:
+            flash("ไม่พบ Account ที่ต้องการลบ");return redirect(url_for("admin_accounts"))
+        if target_id<=0:
+            flash("ไม่พบ Account ที่ต้องการลบ");return redirect(url_for("admin_accounts"))
+        if target_id==user["id"]:
+            flash("ไม่สามารถลบ Account ผู้ดูแลที่กำลังใช้งานอยู่");return redirect(url_for("admin_accounts"))
+        with closing(conn()) as db:
+            target=db.execute("SELECT id,username FROM users WHERE id=?",(target_id,)).fetchone()
+            if not target:
+                flash("ไม่พบ Account ที่ต้องการลบ");return redirect(url_for("admin_accounts"))
+            db.execute(
+                "DELETE FROM project_notifications "
+                "WHERE project_id IN (SELECT id FROM projects WHERE owner_id=?)",
+                (target_id,)
+            )
+            db.execute(
+                "DELETE FROM tree_progress "
+                "WHERE project_id IN (SELECT id FROM projects WHERE owner_id=?)",
+                (target_id,)
+            )
+            db.execute("DELETE FROM projects WHERE owner_id=?",(target_id,))
+            db.execute("DELETE FROM account_activity WHERE user_id=?",(target_id,))
+            db.execute("DELETE FROM users WHERE id=?",(target_id,))
+            db.commit()
+        flash(f"ลบ Account {target['username']} และข้อมูลที่เกี่ยวข้องแล้ว")
+        return redirect(url_for("admin_accounts"))
     @app.post("/account/email")
     def update_email():
         uid=session.get("user_id")

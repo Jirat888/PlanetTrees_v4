@@ -109,6 +109,42 @@ class FlowTest(unittest.TestCase):
                 self.assertIn("https://planet-trees-v4.onrender.com/account",send.call_args.args[2])
         html=admin.get("/admin/accounts").get_data(as_text=True)
         self.assertIn("ส่งแจ้งเตือนสำเร็จ / ล้มเหลว",html)
+    def test_admin_deletes_account_and_related_data(self):
+        admin=self.app.test_client()
+        admin.get("/")
+        with admin.session_transaction() as s:csrf=s["csrf"]
+        admin.post("/register",data={"csrf":csrf,"username":"admin","display_name":"Admin","email":"admin@example.com","password":"secret123"})
+        member=self.app.test_client()
+        member.get("/")
+        with member.session_transaction() as s:csrf=s["csrf"]
+        member.post("/register",data={"csrf":csrf,"username":"member","display_name":"Member","email":"member@example.com","password":"secret123"})
+        with member.session_transaction() as s:csrf=s["csrf"]
+        pid=member.post("/new",data={"csrf":csrf,"demo":"yes"}).location.split("/")[2]
+        self.assertIn("ลบ Account",admin.get("/admin/accounts").get_data(as_text=True))
+        with closing(sqlite3.connect(Path(self.tmp.name)/"test.sqlite")) as db:
+            member_id=db.execute("SELECT id FROM users WHERE username='member'").fetchone()[0]
+            db.execute("INSERT INTO tree_progress(project_id,measured_at,height_m,diameter_cm,alive_count,condition,notes,created_at) VALUES (?,datetime('now'),'1','2',10,'good','','now')",(pid,))
+            db.execute("INSERT INTO project_notifications(project_id,period_key,sent_at) VALUES (?,'month-3','now')",(pid,))
+            db.commit()
+        with admin.session_transaction() as s:csrf=s["csrf"]
+        response=admin.post("/admin/accounts/delete",data={"csrf":csrf,"user_id":str(member_id)})
+        self.assertEqual(response.status_code,302)
+        with closing(sqlite3.connect(Path(self.tmp.name)/"test.sqlite")) as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM users WHERE id=?",(member_id,)).fetchone())
+            self.assertIsNone(db.execute("SELECT 1 FROM projects WHERE owner_id=?",(member_id,)).fetchone())
+            self.assertIsNone(db.execute("SELECT 1 FROM account_activity WHERE user_id=?",(member_id,)).fetchone())
+            self.assertIsNone(db.execute("SELECT 1 FROM tree_progress WHERE project_id=?",(pid,)).fetchone())
+            self.assertIsNone(db.execute("SELECT 1 FROM project_notifications WHERE project_id=?",(pid,)).fetchone())
+            self.assertIsNotNone(db.execute("SELECT 1 FROM users WHERE username='admin'").fetchone())
+        response=admin.post("/admin/accounts/delete",data={"csrf":csrf,"user_id":str(member_id)})
+        self.assertEqual(response.status_code,302)
+        self.assertIn("ไม่พบ Account",admin.get("/admin/accounts").get_data(as_text=True))
+        with closing(sqlite3.connect(Path(self.tmp.name)/"test.sqlite")) as db:
+            admin_id=db.execute("SELECT id FROM users WHERE username='admin'").fetchone()[0]
+        response=admin.post("/admin/accounts/delete",data={"csrf":csrf,"user_id":str(admin_id)})
+        self.assertEqual(response.status_code,302)
+        with closing(sqlite3.connect(Path(self.tmp.name)/"test.sqlite")) as db:
+            self.assertIsNotNone(db.execute("SELECT 1 FROM users WHERE id=?",(admin_id,)).fetchone())
     def test_quiz_hints_do_not_reveal_answers(self):
         for quiz in QUIZ:
             hint=quiz["hint"]
